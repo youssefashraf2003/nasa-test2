@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NASA Bioscience Explorer Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap" rel="stylesheet">
+    <style>
+        /* Custom scrollbar for futuristic feel */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0e1a3a;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #00ffff; /* Neon Cyan */
+            border-radius: 4px;
+        }
+        /* Custom font */
+        body {
+            font-family: 'Inter', sans-serif;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+        }
+
+        /* Define NASA-inspired color palette via Tailwind configuration */
+        :root {
+            --color-primary-dark: #0e1a3a;
+            --color-primary-light: #1c2b53;
+            --color-accent-cyan: #00ffff;
+            --color-accent-orange: #ff9900;
+        }
+    </style>
+    <script>
+        // Custom Tailwind Configuration for NASA theme
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        'primary-dark': 'var(--color-primary-dark)',
+                        'primary-light': 'var(--color-primary-light)',
+                        'accent-cyan': 'var(--color-accent-cyan)',
+                        'accent-orange': 'var(--color-accent-orange)',
+                        'nasa-blue': '#1c2b53',
+                        'nasa-navy': '#0e1a3a',
+                    },
+                    boxShadow: {
+                        'glow-cyan': '0 0 15px rgba(0, 255, 255, 0.4)',
+                        'glow-orange': '0 0 10px rgba(255, 153, 0, 0.5)',
+                    }
+                }
+            }
+        }
+    </script>
+</head>
+
+<body class="bg-nasa-navy text-gray-100 min-h-screen">
+
+    <script type="text/javascript">
+        let currentPage = 'dashboard';
+        let selectedStudyId = null;
+
+        // --- Global variables to hold data ---
+        let studiesData = [];
+        let metricsData = {};
+		let searchKeyword = '';
+		let allowedKeywords = [];
+        
+        // --- Core Navigation and Rendering ---
+
+        function navigate(page, id = null) {
+            currentPage = page;
+            selectedStudyId = id;
+            window.location.hash = id ? `${page}/${id}` : page;
+            renderApp();
+            document.getElementById('content-area').scrollTop = 0;
+        }
+
+        function renderApp() {
+            const contentArea = document.getElementById('content-area');
+            contentArea.innerHTML = '';
+            document.querySelectorAll('.nav-link').forEach(el => {
+                el.classList.remove('border-b-2', 'border-accent-cyan', 'text-accent-cyan');
+            });
+            const activeNav = document.getElementById(`nav-${currentPage}`);
+            if (activeNav) {
+                activeNav.classList.add('border-b-2', 'border-accent-cyan', 'text-accent-cyan');
+            }
+
+            switch (currentPage) {
+                case 'explore':
+                    contentArea.innerHTML = renderExploreStudies();
+                    attachFilterListeners();
+                    break;
+                case 'details':
+                    contentArea.innerHTML = renderStudyDetails(selectedStudyId);
+                    break;
+                case 'graph':
+                    contentArea.innerHTML = renderKnowledgeGraph();
+                    break;
+                case 'insights':
+                    contentArea.innerHTML = renderDashboardInsights();
+                    break;
+                case 'mission':
+                    contentArea.innerHTML = renderMissionPlanner();
+                    break;
+                case 'dashboard':
+                default:
+                    currentPage = 'dashboard';
+                    contentArea.innerHTML = renderDashboard();
+            }
+            lucide.createIcons();
+        }
+
+        // --- Component Rendering Functions ---
+
+        function getMetricCard(count, title, icon, colorClass = 'text-accent-cyan') {
+            return `
+                <div class="p-6 bg-primary-light rounded-xl shadow-lg transition duration-300 hover:shadow-glow-cyan/50 border border-primary-light/50">
+                    <div class="flex items-center justify-between">
+                        <span class="p-3 rounded-full bg-nasa-navy ${colorClass} text-2xl">
+                            <i data-lucide="${icon}"></i>
+                        </span>
+                        <p class="text-3xl font-bold ${colorClass}">${count}</p>
+                    </div>
+                    <p class="mt-4 text-gray-400 uppercase tracking-wider text-sm">${title}</p>
+                </div>
+            `;
+        }
+
+        function getInsightCard(insight) {
+            let iconColor = 'text-accent-cyan';
+            if (insight.text.includes("Knowledge gap")) iconColor = 'text-accent-orange';
+            if (insight.text.includes("Most studied topic")) iconColor = 'text-green-400';
+
+            return `
+                <div class="p-4 bg-nasa-blue rounded-lg border border-primary-light/50 flex items-start space-x-3 transition duration-300 hover:bg-primary-light">
+                    <i data-lucide="${insight.icon || 'star'}" class="w-5 h-5 ${iconColor} mt-1 flex-shrink-0"></i>
+                    <p class="text-sm">${insight.text}</p>
+                </div>
+            `;
+        }
+
+        function getStudyCard(study) {
+            let outcomeColor = 'bg-accent-cyan/20 text-accent-cyan border-accent-cyan';
+            if (study.outcome === 'contradictory') outcomeColor = 'bg-accent-orange/20 text-accent-orange border-accent-orange';
+            else if (study.outcome === 'positive') outcomeColor = 'bg-green-400/20 text-green-400 border-green-400';
+            
+            let icon = 'aperture';
+            if(study.type) {
+                if (study.type.includes('human')) icon = 'user';
+                else if (study.type.includes('plant')) icon = 'leaf';
+            }
+
+            return `
+                <div class="p-4 bg-primary-light rounded-xl border border-primary-light/50 hover:border-accent-cyan/50 transition duration-200 cursor-pointer" onclick="navigate('details', ${study.id})">
+                    <div class="flex justify-between items-start">
+                        <h3 class="text-lg font-semibold text-gray-50 hover:text-accent-cyan transition">${study.title} (${study.year})</h3>
+                        <i data-lucide="${icon}" class="w-5 h-5 text-gray-400 flex-shrink-0 mt-1"></i>
+                    </div>
+                    <p class="text-sm text-gray-300 mt-2">${study.summary}</p>
+                    <div class="mt-3 flex flex-wrap gap-2">
+                        <span class="px-2 py-0.5 text-xs font-medium rounded-full border ${outcomeColor} capitalize">
+                            ${study.outcome}
+                        </span>
+                    </div>
+                </div>
+            `;
+        }
+
+        // --- View Rendering ---
+        function renderDashboard() {
+            if (!metricsData.timeline || Object.keys(metricsData.timeline).length === 0) return '<div>Loading data...</div>';
+
+            const timelineValues = Object.values(metricsData.timeline);
+            const maxCount = Math.max(...timelineValues);
+            const maxYear = Object.keys(metricsData.timeline).find(year => metricsData.timeline[year] === maxCount);
+
+            return `
+                <div class="max-w-7xl mx-auto p-4 md:p-8 space-y-10">
+                    <div class="text-center py-12 bg-nasa-blue rounded-2xl shadow-xl border border-primary-light/50">
+                        <h1 class="text-5xl md:text-6xl font-extrabold text-accent-cyan drop-shadow-lg">NASA Bioscience Explorer</h1>
+                        <p class="mt-4 text-xl text-gray-300 max-w-2xl mx-auto">Summarizing ${metricsData.totalStudies} space bioscience studies for discovery, planning, and exploration.</p>
+                        <div class="mt-8 max-w-xl mx-auto px-4">
+                            <div class="flex relative items-center space-x-3">
+                                <i data-lucide="search" class="absolute left-4 top-1/2 transform -translate-y-1/2 text-gray-400 w-5 h-5"></i>
+                                <div class="w-full relative">
+                                    <input id="dashboard-search-input" type="text" placeholder="Type to filter keywords..." oninput="filterDashboardOptions(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault(); performKeywordSearch();}" class="w-full pl-12 pr-4 py-3 text-lg rounded-full bg-nasa-navy border border-nasa-blue focus:ring-2 focus:ring-accent-cyan focus:border-accent-cyan transition" autocomplete="off">
+                                    <div id="dashboard-suggestions" class="absolute z-40 mt-1 w-full max-h-56 overflow-auto rounded-md border border-primary-dark bg-primary-light shadow-lg hidden"></div>
+                                </div>
+                                <select id="dashboard-search-select" onchange="(this.value ? performKeywordSearch() : clearKeywordSearch())" class="hidden"></select>
+                                <button id="dashboard-search-btn" class="ml-2 py-2 px-4 rounded-full bg-accent-cyan text-nasa-navy font-semibold hover:bg-accent-cyan/80" onclick="performKeywordSearch()">Search</button>
+                                <button id="dashboard-clear-btn" class="ml-2 py-2 px-4 rounded-full bg-primary-light text-gray-300 border border-primary-dark hover:bg-primary-dark" onclick="clearKeywordSearch()">Clear</button>
+                            </div>
+                            <p id="search-results" class="mt-3 text-sm text-gray-500 hidden md:block">Pick a keyword from the suggestions.</p>
+                            <div id="allowed-keywords-list" class="mt-3 flex flex-wrap gap-2 items-center"></div>
+                        </div>
+                    </div>
+                    <h2 class="text-3xl font-bold text-white border-b border-primary-light pb-2">Key Metrics Snapshot</h2>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+                        ${getMetricCard(metricsData.totalStudies, "Total Studies", "book-open")}
+                        ${getMetricCard(metricsData.totalExperiments, "Total Experiments", "flask-conical", "text-orange-400")}
+                        ${getMetricCard(metricsData.keyTopics.length, "Primary Topic Areas", "sigma", "text-green-400")}
+                        ${getMetricCard(maxCount, `Max Studies in a Year (${maxYear})`, "calendar-days", "text-purple-400")}
+                    </div>
+                    <h2 class="text-3xl font-bold text-white border-b border-primary-light pb-2">Featured AI Insights</h2>
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-6">${metricsData.featuredInsights.map(getInsightCard).join('')}</div>
+                    <h2 class="text-3xl font-bold text-white border-b border-primary-light pb-2">Study Distribution Timeline</h2>
+                    <div class="bg-primary-light p-6 rounded-xl border border-primary-light/50">
+                        <div class="flex justify-between items-end h-64 relative">
+                            ${Object.entries(metricsData.timeline).sort((a, b) => parseInt(a[0]) - parseInt(b[0])).map(([year, count]) => {
+                                const heightPercent = (count / maxCount) * 100;
+                                return `<div class="flex-1 flex flex-col items-center h-full justify-end group cursor-default" style="margin: 0 5px;"><div class="w-full bg-accent-cyan rounded-t-lg transition-all duration-500 hover:bg-accent-orange" style="height: ${heightPercent}%;"></div><div class="mt-2 text-xs text-gray-400">${year}</div><span class="absolute top-0 opacity-0 group-hover:opacity-100 transition-opacity text-sm text-accent-cyan -translate-y-8">${count}</span></div>`;
+                            }).join('')}
+                        </div>
+                        <p class="text-center text-sm text-gray-500 mt-4">Growth in bioscience publications over time.</p>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderExploreStudies() {
+            const baseList = searchKeyword ? studiesData.filter(s => {
+                const q = (searchKeyword || '').toLowerCase();
+                const text = `${s.title} ${s.summary} ${s.abstract} ${s.keyword} ${(s.keywordsArray || []).join(' ')}`.toLowerCase();
+                return text.includes(q);
+            }) : studiesData;
+            const studiesList = baseList.map(getStudyCard).join('');
+            return `
+                <div class="max-w-7xl mx-auto p-4 md:p-8">
+                    <h1 class="text-4xl font-bold text-white mb-6">Explore Studies</h1>
+                    <div class="lg:grid lg:grid-cols-4 lg:gap-8">
+                        <aside class="lg:col-span-1 bg-primary-light p-6 rounded-xl sticky top-4 mb-6 lg:mb-0 border border-primary-light/50" id="filters-sidebar">
+                            <h2 class="text-xl font-semibold mb-4 border-b border-gray-700 pb-2">Filter Library</h2>
+                            <div class="mb-5"><label class="block text-gray-300 mb-2">Year Range (2010 - 2024)</label><input type="range" min="2010" max="2024" value="2024" class="w-full h-1 bg-gray-700 rounded-lg appearance-none cursor-pointer range-lg focus:outline-none focus:ring-2 focus:ring-accent-cyan" id="filter-year" oninput="document.getElementById('year-label').innerText = this.value"><div class="flex justify-between text-sm text-gray-400 mt-1"><span>2010</span><span id="year-label">2024</span></div></div>
+                            <div class="mb-5"><label class="block text-gray-300 mb-2">Experiment Type</label><select id="filter-type" class="w-full p-2 rounded bg-nasa-navy border border-primary-dark text-gray-300 focus:ring-accent-cyan focus:border-accent-cyan"><option value="">All Types</option><option value="animal">Animal</option><option value="plant">Plant</option><option value="human">Human</option><option value="microbial">Microbial</option></select></div>
+                            <div class="mb-5"><label class="block text-gray-300 mb-2">Outcome Type</label><select id="filter-outcome" class="w-full p-2 rounded bg-nasa-navy border border-primary-dark text-gray-300 focus:ring-accent-cyan focus:border-accent-cyan"><option value="">All Outcomes</option><option value="positive">Positive</option><option value="inconclusive">Inconclusive</option><option value="contradictory">Contradictory</option></select></div>
+                            <div class="mb-5"><label class="block text-gray-300 mb-2">Mission Type</label><select id="filter-mission" class="w-full p-2 rounded bg-nasa-navy border border-primary-dark text-gray-300 focus:ring-accent-cyan focus:border-accent-cyan"><option value="">All Missions</option><option value="ISS">ISS</option><option value="Shuttle">Shuttle</option><option value="Mars Analog">Mars Analog</option><option value="Ground Sim">Ground Sim</option></select></div>
+                            <button class="w-full mt-4 py-2 rounded-lg bg-accent-cyan text-nasa-navy font-bold transition duration-200 hover:bg-accent-cyan/80 shadow-lg hover:shadow-glow-cyan" onclick="filterStudies()">Apply Filters</button>
+                        </aside>
+                        <main class="lg:col-span-3">
+                            <div class="flex justify-between items-center mb-4"><h2 class="text-xl text-gray-300" id="results-count">Showing ${baseList.length} of ${studiesData.length} Studies</h2><button class="text-sm text-accent-cyan hover:text-accent-orange transition flex items-center space-x-1" onclick="console.log('Exported!');"><i data-lucide="download" class="w-4 h-4"></i><span>Export Summaries</span></button></div>
+                            <div id="studies-list" class="space-y-4">${studiesList}</div>
+                        </main>
+                    </div>
+                </div>
+            `;
+        }
+        
+        function attachFilterListeners() {
+            ['filter-year', 'filter-type', 'filter-outcome', 'filter-mission'].forEach(id => {
+                document.getElementById(id).addEventListener(id === 'filter-year' ? 'input' : 'change', filterStudies);
+            });
+            document.getElementById('year-label').innerText = document.getElementById('filter-year').value;
+        }
+
+        function setupDashboardSearch() {
+            const sel = document.getElementById('dashboard-search-select');
+            const chips = document.getElementById('allowed-keywords-list');
+            const input = document.getElementById('dashboard-search-input');
+            if (sel) {
+                sel.innerHTML = '<option value="">-- choose keyword --</option>' + allowedKeywords.map(k => `<option value="${escapeHtml(k)}">${escapeHtml(k)}</option>`).join('');
+            }
+            if (input) {
+                input.value = searchKeyword || '';
+                filterDashboardOptions(input.value);
+            }
+            if (chips) {
+                chips.innerHTML = allowedKeywords.slice(0, 50).map(k => `<button type="button" class="text-xs px-2 py-1 rounded-full bg-nasa-navy border border-primary-dark text-gray-200 hover:bg-primary-light" onclick="(function(){ document.getElementById('dashboard-search-select').value='${escapeHtml(k)}'; performKeywordSearch(); })()">${escapeHtml(k)}</button>`).join('');
+            }
+        }
+        
+        function performKeywordSearch() {
+            const input = document.getElementById('dashboard-search-input');
+            const sel = document.getElementById('dashboard-search-select');
+            if (!input || !sel) return;
+            const val = (input.value || sel.value || '').trim();
+            if (!val) {
+                alert('Please select or type a keyword from the suggestions.');
+                return;
+            }
+            const q = val.toLowerCase();
+            let found = allowedKeywords.find(k => k.toLowerCase() === q);
+            if (!found) {
+                const matches = allowedKeywords.filter(k => k.toLowerCase().includes(q));
+                if (matches.length === 0) {
+                    filterDashboardOptions(val);
+                    alert('Keyword not recognized. Please pick one from the suggestions.');
+                    return;
+                } else if (matches.length === 1) {
+                    found = matches[0];
+                } else {
+                    filterDashboardOptions(val);
+                    const box = document.getElementById('dashboard-suggestions');
+                    if (box) box.classList.remove('hidden');
+                    alert('Multiple matching keywords found. Please choose one from the suggestions.');
+                    return;
+                }
+            }
+            searchKeyword = found;
+            sel.value = found;
+            input.value = found;
+            hideDashboardSuggestions();
+            navigate('explore', null);
+            const sr = document.getElementById('search-results');
+            if (sr) { sr.innerText = `Search: ${searchKeyword}`; sr.classList.remove('hidden'); }
+        }
+
+        function clearKeywordSearch() {
+            searchKeyword = '';
+            const sel = document.getElementById('dashboard-search-select');
+            const input = document.getElementById('dashboard-search-input');
+            if (sel) sel.value = '';
+            if (input) input.value = '';
+            const sr = document.getElementById('search-results');
+            if (sr) { sr.innerText = ''; sr.classList.add('hidden'); }
+            navigate('explore', null);
+        }
+
+        function filterDashboardOptions(query) {
+            const box = document.getElementById('dashboard-suggestions');
+            const sel = document.getElementById('dashboard-search-select');
+            if (!box || !sel) return;
+            const q = (query || '').toLowerCase();
+            const results = (q ? allowedKeywords.filter(k => k.toLowerCase().includes(q)) : allowedKeywords).slice(0, 100);
+            if (results.length === 0) {
+                box.classList.add('hidden');
+                box.innerHTML = '';
+                return;
+            }
+            box.innerHTML = results.map(k => `<button type="button" class="w-full text-left px-3 py-2 hover:bg-primary-dark text-sm" onclick="(function(){ document.getElementById('dashboard-search-input').value='${escapeHtml(k)}'; document.getElementById('dashboard-search-select').value='${escapeHtml(k)}'; hideDashboardSuggestions(); })()">${escapeHtml(k)}</button>`).join('');
+            box.classList.remove('hidden');
+        }
+        
+        function hideDashboardSuggestions() {
+            const box = document.getElementById('dashboard-suggestions');
+            if (box) box.classList.add('hidden');
+        }
+        
+        function escapeHtml(str) { return String(str).replace(/[&<>"']/g, m => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;'})[m]); }
+        
+        function filterStudies() {
+            const year = parseInt(document.getElementById('filter-year').value);
+            const type = document.getElementById('filter-type').value;
+            const outcome = document.getElementById('filter-outcome').value;
+            const mission = document.getElementById('filter-mission').value;
+
+            const filtered = studiesData.filter(study => {
+                let matches = true;
+                if (study.year > year) matches = false;
+                if (type && study.type !== type) matches = false;
+                if (outcome && study.outcome !== outcome) matches = false;
+                if (mission && study.mission !== mission) matches = false;
+                return matches;
+            });
+
+            const listContainer = document.getElementById('studies-list');
+            const resultsCount = document.getElementById('results-count');
+
+            if (listContainer && resultsCount) {
+                listContainer.innerHTML = filtered.map(getStudyCard).join('') || `<div class="p-6 text-center bg-primary-light/70 rounded-xl">No studies found matching the current criteria.</div>`;
+                resultsCount.innerText = `Showing ${filtered.length} of ${studiesData.length} Studies`;
+                lucide.createIcons();
+            }
+        }
+
+        function renderStudyDetails(id) {
+            const study = studiesData.find(s => s.id === id);
+            if (!study) return `<div class="p-8 text-center text-red-400">Study not found. ID: ${id}</div>`;
+            return `
+                <div class="max-w-4xl mx-auto p-4 md:p-8">
+                    <button class="text-accent-cyan hover:text-accent-orange mb-4 flex items-center space-x-2" onclick="navigate('explore')"><i data-lucide="chevron-left" class="w-5 h-5"></i><span>Back to Explore</span></button>
+                    <div class="bg-primary-light p-8 rounded-2xl shadow-xl border border-primary-light/50">
+                        <h1 class="text-3xl md:text-4xl font-extrabold text-white">${study.title}</h1>
+                        <p class="mt-2 text-md text-gray-400">Citation: NASA Bioscience Journal, ${study.year}</p>
+                        <div class="mt-6 border-t border-primary-dark pt-6"><h2 class="text-2xl font-semibold text-accent-cyan mb-3">AI Summary</h2><p class="text-gray-200 leading-relaxed italic">${study.abstract}</p><a href="${study.url}" target="_blank" class="mt-4 inline-flex items-center text-accent-orange hover:underline text-sm">View Full Publication <i data-lucide="external-link" class="w-4 h-4 ml-1"></i></a></div>
+                        <div class="mt-8"><h2 class="text-2xl font-semibold text-white mb-3">Related Studies</h2><div class="space-y-3">${studiesData.slice(0, 2).map(s => `<div class="p-3 bg-nasa-navy rounded-lg hover:bg-primary-dark cursor-pointer border border-primary-dark/50" onclick="navigate('details', ${s.id})"><p class="text-gray-200">${s.title}</p></div>`).join('')}</div></div>
+                    </div>
+                </div>
+            `;
+        }
+        function renderKnowledgeGraph() { return `<div class="p-8"><h1 class="text-3xl">Knowledge Graph</h1></div>`; }
+        function renderDashboardInsights() { return `<div class="p-8"><h1 class="text-3xl">Dashboard Insights</h1></div>`; }
+        function renderMissionPlanner() { return `<div class="p-8"><h1 class="text-3xl">Mission Planner</h1></div>`; }
+
+        // --- RAG Chatbot Logic ---
+        let assistantMessages = [{ sender: 'bot', text: "Hello! Ask me anything about space biology. Choose a response style and search source below." }];
+        let assistantPersona = 'student';
+        let isAssistantLoading = false;
+        let assistantSearchMode = 'local';
+
+        function toggleAssistant() { 
+            document.getElementById('ai-assistant').classList.toggle('hidden'); 
+            renderAssistantMessages();
+        }
+
+        function renderAssistantMessages() {
+            const container = document.getElementById('assistant-messages');
+            if (!container) return;
+            let messagesHtml = assistantMessages.map(msg => {
+                const alignClass = msg.sender === 'user' ? 'justify-end' : 'justify-start';
+                const colorClass = msg.sender === 'user' ? 'bg-accent-cyan text-nasa-navy' : 'bg-primary-light';
+                let text = escapeHtml(msg.text).replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>').replace(/Sources used:/g, '<br><strong class="mt-2 block">Sources used:</strong>').replace(/\* (.*?)(?=\n|$)/g, '<li class="ml-4 list-disc">$1</li>');
+                return `<div class="flex ${alignClass}"><div class="p-3 rounded-lg max-w-[85%] ${colorClass} text-sm">${text}</div></div>`;
+            }).join('');
+            
+            const lastMessage = assistantMessages[assistantMessages.length - 1];
+            if (lastMessage?.sender === 'bot' && lastMessage.webSources?.length > 0) {
+                messagesHtml += `<div class="flex justify-start"><div class="p-3 rounded-lg max-w-[85%] bg-primary-light text-sm"><strong class="mt-2 block">Web Sources:</strong><ul class="list-disc list-inside">${lastMessage.webSources.map(s => `<li><a href="${s.uri}" target="_blank" class="text-accent-cyan hover:underline">${escapeHtml(s.title)}</a></li>`).join('')}</ul></div></div>`;
+            }
+            container.innerHTML = messagesHtml;
+
+            if (isAssistantLoading) {
+                container.innerHTML += `<div class="flex justify-start"><div class="p-3 rounded-lg bg-primary-light text-sm">Thinking...</div></div>`;
+            }
+            container.scrollTop = container.scrollHeight;
+        }
+
+        function getRelevantSources(query) {
+            const stopWords = new Set(['a', 'an', 'the', 'in', 'on', 'of', 'for', 'to', 'how', 'what', 'when', 'where', 'why', 'do', 'does', 'is', 'are', 'and', 'about', 'affect']);
+            const queryKeywords = query.toLowerCase().split(/\s+/).filter(word => word.length > 2 && !stopWords.has(word));
+            
+            if (queryKeywords.length === 0) return [];
+
+            const scoredStudies = studiesData.map(study => {
+                const titleText = (study.title || '').toLowerCase();
+                const contentText = `${study.summary || ''} ${study.abstract || ''} ${(study.keywordsArray || []).join(' ')}`.toLowerCase();
+                
+                let score = 0;
+                
+                queryKeywords.forEach(keyword => {
+                    if (titleText.includes(keyword)) {
+                        score += 3;
+                    }
+                    if (contentText.includes(keyword)) {
+                        score += 1;
+                    }
+                });
+                return { ...study, score };
+            });
+
+            return scoredStudies.filter(study => study.score > 0).sort((a, b) => b.score - a.score).slice(0, 7);
+        }
+
+        async function askAssistant() { 
+            const input = document.getElementById('assistant-input');
+            const userQuery = input.value.trim();
+            if (!userQuery || isAssistantLoading) return;
+            
+            assistantMessages.push({ sender: 'user', text: userQuery });
+            input.value = "";
+            isAssistantLoading = true;
+            renderAssistantMessages();
+
+            const apiKey = "AIzaSyDPfi30jzsQT7SUVKNR86IMqNEVi60uC9E";
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
+
+            let personaInstruction = "You are a helpful AI assistant for the Space Biology Knowledge Engine.";
+            if (assistantPersona === 'student') personaInstruction += " Explain concepts simply.";
+            else personaInstruction += " Provide detailed, technical answers.";
+
+            let payload = {
+                contents: [{ parts: [{ text: userQuery }] }],
+                systemInstruction: { parts: [{ text: personaInstruction }] },
+            };
+
+            if (assistantSearchMode === 'local') {
+                const relevantSources = getRelevantSources(userQuery);
+                const contextText = relevantSources.map(pub => `Title: ${pub.title}\nURL: ${pub.url}\nSummary: ${pub.summary}`).join('\n\n---\n\n');
+                
+                payload.contents[0].parts[0].text = `
+                    You are a Retrieval-Augmented Generation chatbot. Answer the user's question based ONLY on the provided context from NASA papers. Do not use outside knowledge. If the context is insufficient, state that.
+                    **Context:**\n---\n${contextText || "No relevant documents found."}\n---\n
+                    **User Query:** "${userQuery}"
+                    **Task:** Answer the query using ONLY the context. After your answer, list the titles of the documents you used under "**Sources used:**".`;
+            } else {
+                payload.tools = [{ "google_search": {} }];
+            }
+
+            try {
+                if (apiKey === "YOUR_GOOGLE_AI_API_KEY_HERE") throw new Error("API key not provided.");
+                const response = await fetch(apiUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+                if (!response.ok) throw new Error(`API Error: ${response.statusText}`);
+                const result = await response.json();
+                const candidate = result.candidates?.[0];
+                const botResponseText = candidate?.content?.parts?.[0]?.text || "I couldn't find an answer.";
+                
+                let botMessage = { sender: 'bot', text: botResponseText };
+                if (assistantSearchMode === 'web' && candidate?.groundingMetadata?.groundingAttributions) {
+                    botMessage.webSources = candidate.groundingMetadata.groundingAttributions.map(attr => attr.web).filter(Boolean);
+                }
+                assistantMessages.push(botMessage);
+            } catch (error) {
+                console.error("Gemini API Error:", error);
+                let errorMessage = 'Sorry, I am having trouble connecting.';
+                if (error.message.includes("API key")) errorMessage = 'Please add your Google AI API key to the HTML file.';
+                assistantMessages.push({ sender: 'bot', text: errorMessage });
+            } finally {
+                isAssistantLoading = false;
+                renderAssistantMessages();
+            }
+        }
+
+
+        // --- Initialization ---
+        function computeMetricsFromStudies(studies) {
+            const metrics = { totalStudies: studies.length, totalExperiments: studies.length, keyTopics: [], featuredInsights: [], timeline: {}, consensusHeatmap: [ { topic: 'Radiation', consensus: 62, contradiction: 38 }, { topic: 'Microgravity', consensus: 70, contradiction: 30 }, { topic: 'Bone Loss', consensus: 58, contradiction: 42 } ] };
+            const topicCounts = {};
+            studies.forEach(s => {
+                if (s.year && s.year > 1900) {
+                    metrics.timeline[s.year] = (metrics.timeline[s.year] || 0) + 1;
+                }
+                if (s.keyword) topicCounts[s.keyword] = (topicCounts[s.keyword] || 0) + 1;
+            });
+            metrics.keyTopics = Object.entries(topicCounts).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k]) => k);
+            metrics.featuredInsights = [ { text: `Most studied topic: ${metrics.keyTopics[0] || 'Microgravity'}`, icon: 'trophy' }, { text: 'Knowledge gap: Long-duration radiation countermeasures', icon: 'alert-triangle' }, { text: 'Emerging: Immune modulation under microgravity', icon: 'sparkles' } ];
+            return metrics;
+        }
+
+        function normalizeStudies(rawArray) {
+            return rawArray.map((r, idx) => {
+                const id = r.id || r.Id || idx + 1;
+                const title = r.Title || r.title || `Study ${id}`;
+                const summary = r.Summary || r.summary || (r.Abstract || '').substring(0, 200);
+                const year = parseInt(r.year || r.Year, 10) || 0;
+                const keywordsArray = String(r.keywords || r.keyWords || r.Keyword || '').split(/[;,|\/]+/).map(k => k.trim()).filter(Boolean);
+                const typeRaw = (r.type || r.Type || '').toLowerCase();
+                let type = 'animal';
+                if (typeRaw.includes('human')) type = 'human';
+                else if (typeRaw.includes('plant')) type = 'plant';
+                else if (typeRaw.includes('microb')) type = 'microbial';
+                
+                const outcomeRaw = (r.outcome || r.Outcome || '').toLowerCase();
+                let outcome = 'inconclusive';
+                if (outcomeRaw.includes('positive') || outcomeRaw.includes('increase') || outcomeRaw.includes('improve')) outcome = 'positive';
+                else if (outcomeRaw.includes('contradict') || outcomeRaw.includes('no significant')) outcome = 'contradictory';
+
+                return { id, title, summary, abstract: r.Abstract || summary, year, url: r.URL || '#', keyword: keywordsArray[0] || 'General', keywordsArray, type, mission: r.mission || 'Unknown', outcome };
+            });
+        }
+
+        async function initializeApp() {
+            try {
+                const response = await fetch('data.json');
+                if (!response.ok) throw new Error(`HTTP error: ${response.status}. Make sure 'data.json' is in the same folder.`);
+                const data = await response.json();
+                studiesData = normalizeStudies(Array.isArray(data) ? data : (data.studies || []));
+                metricsData = computeMetricsFromStudies(studiesData);
+                
+                const kws = new Set();
+                studiesData.forEach(s => s.keywordsArray.forEach(k => kws.add(k)));
+                allowedKeywords = Array.from(kws).sort();
+                
+                setupDashboardSearch();
+                const hash = window.location.hash.substring(1);
+                if (hash) {
+                    const [page, id] = hash.split('/');
+                    navigate(page, id ? parseInt(id, 10) : null);
+                } else {
+                    renderApp();
+                }
+            } catch (error) {
+                console.error('Failed to initialize app:', error);
+                document.getElementById('content-area').innerHTML = `<div class="p-8 text-center text-red-400">Error: Could not load data from data.json. Check console for details.</div>`;
+            }
+        }
+        
+        window.onload = initializeApp;
+
+    </script>
+
+    <div class="min-h-screen flex flex-col">
+        <header class="bg-primary-light shadow-lg sticky top-0 z-50 border-b border-primary-light/50">
+            <div class="max-w-8xl mx-auto px-4 sm:px-6 lg:px-8">
+                <div class="flex justify-between items-center h-16">
+                    <div class="flex-shrink-0 flex items-center"><i data-lucide="rocket" class="w-6 h-6 text-accent-orange mr-2"></i><span class="text-xl font-bold text-white tracking-widest">NASA BIOSCIENCE</span></div>
+                    <nav class="flex space-x-4 md:space-x-8 h-full">
+                        <button id="nav-dashboard" class="nav-link flex items-center px-1 pt-1 text-sm font-medium text-gray-400 hover:text-white transition" onclick="navigate('dashboard')"><i data-lucide="layout-dashboard" class="w-5 h-5 mr-1 hidden sm:block"></i> Dashboard</button>
+                        <button id="nav-explore" class="nav-link flex items-center px-1 pt-1 text-sm font-medium text-gray-400 hover:text-white transition" onclick="navigate('explore')"><i data-lucide="search" class="w-5 h-5 mr-1 hidden sm:block"></i> Explore</button>
+                        <button id="nav-graph" class="nav-link flex items-center px-1 pt-1 text-sm font-medium text-gray-400 hover:text-white transition" onclick="navigate('graph')"><i data-lucide="git-branch" class="w-5 h-5 mr-1 hidden sm:block"></i> Graph</button>
+                        <button id="nav-mission" class="nav-link flex items-center px-1 pt-1 text-sm font-medium text-gray-400 hover:text-white transition" onclick="navigate('mission')"><i data-lucide="compass" class="w-5 h-5 mr-1 hidden sm:block"></i> Mission Plan</button>
+                    </nav>
+                    <div class="flex items-center space-x-4">
+                        <button class="text-gray-400 hover:text-accent-cyan transition" title="Save Collections"><i data-lucide="bookmark" class="w-5 h-5"></i></button>
+                        <button class="bg-accent-cyan p-2 rounded-full text-nasa-navy hover:shadow-glow-cyan transition" title="AI Q&A Assistant" onclick="toggleAssistant()"><i data-lucide="bot" class="w-5 h-5"></i></button>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <main id="content-area" class="flex-grow overflow-y-auto"></main>
+
+        <!-- AI Assistant Chatbot UI -->
+        <div id="ai-assistant" class="hidden fixed bottom-4 right-4 w-96 h-[70vh] max-h-[600px] bg-nasa-navy/90 backdrop-blur-sm border border-primary-light rounded-lg shadow-2xl flex flex-col z-50 transition-all">
+            <div class="p-4 border-b border-primary-light flex justify-between items-center">
+                <h3 class="font-semibold text-white flex items-center space-x-2"><i data-lucide="bot" class="w-5 h-5 text-accent-cyan"></i><span>AI Assistant</span></h3>
+                <button class="text-gray-400 hover:text-white" onclick="toggleAssistant()"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <div id="assistant-messages" class="flex-1 p-4 overflow-y-auto space-y-4"></div>
+            <div class="p-3 border-t border-primary-light text-sm space-y-3">
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <h4 class="text-gray-400 font-medium mb-1 text-left">Search Source</h4>
+                        <div class="flex flex-col space-y-1 text-left">
+                            <label class="cursor-pointer text-gray-300 hover:bg-primary-light p-1 rounded-md transition"><input type="radio" name="search-mode" value="local" class="mr-2" checked onchange="assistantSearchMode = 'local'"> Local Data</label>
+                            <label class="cursor-pointer text-gray-300 hover:bg-primary-light p-1 rounded-md transition"><input type="radio" name="search-mode" value="web" class="mr-2" onchange="assistantSearchMode = 'web'"> Web Search</label>
+                        </div>
+                    </div>
+                    <div>
+                        <h4 class="text-gray-400 font-medium mb-1 text-left">Response Style</h4>
+                        <div class="flex flex-col space-y-1 text-left">
+                            <label class="cursor-pointer text-gray-300 hover:bg-primary-light p-1 rounded-md transition"><input type="radio" name="persona" value="student" class="mr-2" checked onchange="assistantPersona = 'student'"> Simple</label>
+                            <label class="cursor-pointer text-gray-300 hover:bg-primary-light p-1 rounded-md transition"><input type="radio" name="persona" value="researcher" class="mr-2" onchange="assistantPersona = 'researcher'"> Detailed</label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="p-4 border-t border-primary-light">
+                <div class="relative flex items-center">
+                    <input id="assistant-input" type="text" placeholder="Ask about research..." onkeypress="if(event.key === 'Enter') askAssistant()" class="w-full pl-4 pr-12 py-2 rounded-full bg-primary-light border border-primary-dark focus:ring-2 focus:ring-accent-cyan transition text-gray-200">
+                    <button class="absolute inset-y-0 right-0 flex items-center justify-center px-4 text-gray-400 hover:text-accent-cyan" onclick="askAssistant()"><i data-lucide="send" class="w-5 h-5"></i></button>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>
